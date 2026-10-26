@@ -57,6 +57,7 @@ public sealed class TelegramBackgroundService : IHostedService, IDisposable
     private readonly TeleJellyPlugin _plugin;
 
     private readonly IServiceProvider _serviceProvider;
+    private readonly object _lifecycleLock = new();
 
     private TelegramBotService? _botService;
     private Timer? _inactivityTimer;
@@ -105,7 +106,14 @@ public sealed class TelegramBackgroundService : IHostedService, IDisposable
     /// </summary>
     public void Dispose()
     {
-        DisposeBotService();
+        _plugin.ConfigurationChanged -= _configHookOnOnConfigChange;
+        lock (_lifecycleLock)
+        {
+            _inactivityTimer?.Dispose();
+            _inactivityTimer = null;
+            DisposeBotService();
+        }
+
         GC.SuppressFinalize(this);
     }
 
@@ -141,9 +149,7 @@ public sealed class TelegramBackgroundService : IHostedService, IDisposable
     /// <returns></returns>
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        _plugin.ConfigurationChanged -= _configHookOnOnConfigChange;
-
-        DisposeBotService();
+        Dispose();
 
         _logger.LogInformation("Telegram background service stopped");
 
@@ -160,14 +166,30 @@ public sealed class TelegramBackgroundService : IHostedService, IDisposable
         }
         else
         {
-            _logger.LogError("BasePluginConfiguration is not of Type PluginConfiguration. Ignoring: {TypeName}", baseConfig.GetType().FullName);
+            _logger.LogError("BasePluginConfiguration is not of Type PluginConfiguration. Ignoring: {TypeName}", baseConfig?.GetType().FullName);
         }
     }
 
 
     private void ConfigureBot(PluginConfiguration config)
     {
-        var newToken = config.BotToken.Trim();
+        lock (_lifecycleLock)
+        {
+            try
+            {
+                ConfigureBotCore(config);
+            }
+            catch (Exception ex)
+            {
+                // Configuration events and timer callbacks must not throw into Jellyfin.
+                _logger.LogError(ex, "Failed to configure Telegram bot service");
+            }
+        }
+    }
+
+    private void ConfigureBotCore(PluginConfiguration config)
+    {
+        var newToken = config.BotToken?.Trim() ?? string.Empty;
         if (!config.EnableBotService || string.IsNullOrWhiteSpace(newToken) || newToken.Equals(Constants.DefaultBotToken))
         {
             DisposeBotService();
@@ -194,12 +216,27 @@ public sealed class TelegramBackgroundService : IHostedService, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError("Failed to configure Telegram bot service: {Msg}", ex.Message);
+            _logger.LogError(ex, "Failed to configure Telegram bot service");
             DisposeBotService();
         }
     }
 
     private void CheckForInactivity(object? state)
+    {
+        lock (_lifecycleLock)
+        {
+            try
+            {
+                CheckForInactivityCore();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to check Telegram bot inactivity");
+            }
+        }
+    }
+
+    private void CheckForInactivityCore()
     {
         if (_botService?.StartTime == null)
         {
@@ -217,6 +254,7 @@ public sealed class TelegramBackgroundService : IHostedService, IDisposable
             inactivityDuration.TotalHours);
 
         // Trigger reconfiguration
+        DisposeBotService();
         ConfigureBot(_plugin.Configuration);
     }
 
@@ -225,9 +263,6 @@ public sealed class TelegramBackgroundService : IHostedService, IDisposable
     /// </summary>
     private void DisposeBotService()
     {
-        _inactivityTimer?.Dispose();
-        _inactivityTimer = null;
-
         if (_botService != null)
         {
             _botService.Dispose();

@@ -6,6 +6,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "JellyfinPluginHelper", "Jel
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Jellyfin.Plugin.TeleJelly", "Jellyfin.Plugin.TeleJelly\Jellyfin.Plugin.TeleJelly.csproj", "{DB04F4B8-8C6A-4577-A7CA-1639858A0441}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Jellyfin.Plugin.TeleJelly.Tests", "Jellyfin.Plugin.TeleJelly.Tests\Jellyfin.Plugin.TeleJelly.Tests.csproj", "{199AC4B7-63D1-4814-8201-1D0CB9608922}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -30,6 +32,14 @@ Global
 		{DB04F4B8-8C6A-4577-A7CA-1639858A0441}.Release|Any CPU.Build.0 = Release|Any CPU
 		{DB04F4B8-8C6A-4577-A7CA-1639858A0441}.Release|x64.ActiveCfg = Release|Any CPU
 		{DB04F4B8-8C6A-4577-A7CA-1639858A0441}.Release|x64.Build.0 = Release|Any CPU
+		{199AC4B7-63D1-4814-8201-1D0CB9608922}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{199AC4B7-63D1-4814-8201-1D0CB9608922}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{199AC4B7-63D1-4814-8201-1D0CB9608922}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{199AC4B7-63D1-4814-8201-1D0CB9608922}.Debug|x64.Build.0 = Debug|Any CPU
+		{199AC4B7-63D1-4814-8201-1D0CB9608922}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{199AC4B7-63D1-4814-8201-1D0CB9608922}.Release|Any CPU.Build.0 = Release|Any CPU
+		{199AC4B7-63D1-4814-8201-1D0CB9608922}.Release|x64.ActiveCfg = Release|Any CPU
+		{199AC4B7-63D1-4814-8201-1D0CB9608922}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
