@@ -96,6 +96,18 @@ internal sealed class NotificationService : IDisposable, INotificationService
     /// <param name="e">The event data containing details about the updated item.</param>
     public void OnItemUpdated(object? sender, ItemChangeEventArgs e)
     {
+        try
+        {
+            OnItemUpdatedCore(sender, e);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to process updated item notification");
+        }
+    }
+
+    private void OnItemUpdatedCore(object? sender, ItemChangeEventArgs e)
+    {
         if (e.Item is not (Movie or Series or Season or Episode))
         {
             return;
@@ -105,7 +117,7 @@ internal sealed class NotificationService : IDisposable, INotificationService
 
         if (IsMetadataComplete(e.Item) && _pendingNotifications.TryRemove(e.Item.Id, out _))
         {
-            SendRichNotificationAsync(e.Item);
+            SendRichNotification(e.Item);
             RemoveRequestIfNeeded(e.Item);
         }
     }
@@ -124,6 +136,18 @@ internal sealed class NotificationService : IDisposable, INotificationService
     /// </param>
     public void OnItemAdded(object? sender, ItemChangeEventArgs e)
     {
+        try
+        {
+            OnItemAddedCore(sender, e);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to process added item notification");
+        }
+    }
+
+    private void OnItemAddedCore(object? sender, ItemChangeEventArgs e)
+    {
         if (e.Item is not (Movie or Series or Season or Episode))
         {
             return;
@@ -133,7 +157,7 @@ internal sealed class NotificationService : IDisposable, INotificationService
 
         if (IsMetadataComplete(e.Item))
         {
-            SendRichNotificationAsync(e.Item);
+            SendRichNotification(e.Item);
             RemoveRequestIfNeeded(e.Item);
         }
         else
@@ -158,11 +182,19 @@ internal sealed class NotificationService : IDisposable, INotificationService
                 continue;
             }
 
-            var baseItem = _libraryManager.GetItemById(item.Key);
-            if (baseItem != null)
+            try
             {
-                SendRichNotificationAsync(baseItem, true);
-                RemoveRequestIfNeeded(baseItem);
+                var baseItem = _libraryManager.GetItemById(item.Key);
+                if (baseItem != null)
+                {
+                    SendRichNotification(baseItem, true);
+                    RemoveRequestIfNeeded(baseItem);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Timer exceptions must never escape onto the host's thread pool.
+                _logger.LogError(ex, "Failed to process timed out notification for item {ItemId}", item.Key);
             }
         }
     }
@@ -196,16 +228,21 @@ internal sealed class NotificationService : IDisposable, INotificationService
                item.HasImage(ImageType.Primary);
     }
 
-    private void SendRichNotificationAsync(BaseItem item, bool isTimeout = false)
+    private void SendRichNotification(BaseItem item, bool isTimeout = false)
     {
-        if (_botClientWrapper.Client == null)
+        var botClient = _botClientWrapper.Client;
+        if (botClient == null)
         {
             _logger.LogInformation("Cannot send notification for: {ItemType} - '{ItemName}' because Bot-Client is null.", item.GetType().Name, item.Name);
             return;
         }
 
-        var config = TeleJellyPlugin.Instance?.Configuration
-                     ?? throw new Exception("TeleJellyPlugin Instance/Config was null.");
+        var config = TeleJellyPlugin.Instance?.Configuration;
+        if (config == null)
+        {
+            _logger.LogWarning("Cannot send notification because plugin configuration is unavailable.");
+            return;
+        }
 
         var notifyGroups = config.TelegramGroups
             .Where(g => g.TelegramGroupChat is { NotifyNewContent: true })
@@ -265,21 +302,32 @@ internal sealed class NotificationService : IDisposable, INotificationService
         {
             try
             {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                if (string.IsNullOrWhiteSpace(imageUrl) || !File.Exists(imageUrl))
+                {
+                    botClient.SendMessage(
+                        notifyGroup.TelegramGroupChat!.TelegramChatId,
+                        message.ToString(),
+                        parseMode: ParseMode.MarkdownV2,
+                        cancellationToken: timeout.Token).GetAwaiter().GetResult();
+                    continue;
+                }
+
                 using var fromFile = new FileStream(imageUrl, FileMode.Open, FileAccess.Read);
 
-                _ = _botClientWrapper.Client.SendPhoto(
+                // Observe completion/cancellation before disposing the upload stream.
+                botClient.SendPhoto(
                     notifyGroup.TelegramGroupChat!.TelegramChatId,
                     showCaptionAboveMedia: true,
                     caption: message.ToString(),
                     photo: InputFile.FromStream(fromFile),
-                    parseMode: ParseMode.MarkdownV2
-                ).Wait(TimeSpan.FromSeconds(30));
+                    parseMode: ParseMode.MarkdownV2,
+                    cancellationToken: timeout.Token
+                ).GetAwaiter().GetResult();
             }
             catch (Exception e)
             {
-                _logger.LogError("Failed to send notification for '{ItemName}' to group '{Group}'", item.Name, notifyGroup.GroupName);
-                Console.WriteLine(e);
-                throw;
+                _logger.LogError(e, "Failed to send notification for '{ItemName}' to group '{Group}'", item.Name, notifyGroup.GroupName);
             }
         }
     }

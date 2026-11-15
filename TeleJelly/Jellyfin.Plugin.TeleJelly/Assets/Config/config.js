@@ -735,15 +735,23 @@ Sign in with Telegram
             }
         }
 
+        // Disable or enable controls based on link state
+        [sync, notify, allowReq].forEach(el => {
+            if (el) {
+                el.disabled = !hasLinked;
+                el.parentElement.title = hasLinked ? '' : 'Link a Telegram chat first using /link';
+            }
+        });
+
         // If chat type is Channel or Private, enforce SyncUserNames disabled
         const chatType = groupData.TelegramGroupChat?.ChatType;
         const isUnsupportedSync = chatType === 'Channel' || chatType === 'Private' || chatType === 2 || chatType === 3;
         if (sync) {
-            sync.disabled = isUnsupportedSync;
+            sync.disabled = !hasLinked || isUnsupportedSync;
             if (isUnsupportedSync) {
                 sync.checked = false;
                 sync.parentElement.title = 'Username sync is not applicable for Channel or Private chats';
-            } else {
+            } else if (hasLinked) {
                 sync.parentElement.title = '';
             }
         }
